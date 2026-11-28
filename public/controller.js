@@ -1,4 +1,5 @@
 import { playerColors, roster } from './roster.js';
+import { kartParts, partLabels } from './kart-parts.js';
 
 const endpoint = '/input' + location.search;
 const tilt = document.querySelector('#tilt');
@@ -7,6 +8,15 @@ const help = document.querySelector('#tilt-help');
 const status = document.querySelector('#room-status');
 const lobby = document.querySelector('#phone-lobby');
 const race = document.querySelector('#phone-race');
+const garage = document.querySelector('#phone-garage');
+const garagePlayer = document.querySelector('#garage-player');
+const kartBack = document.querySelector('#kart-back');
+const kartNext = document.querySelector('#kart-next');
+const kartUp = document.querySelector('#kart-up');
+const kartDown = document.querySelector('#kart-down');
+const partLabel = document.querySelector('#phone-part-selection small');
+const partName = document.querySelector('#phone-part-selection strong');
+const kartSlots = Object.keys(kartParts);
 const arrows = document.querySelector('#arrows');
 const arrowButtons = [...arrows.querySelectorAll('button')];
 const confirmPick = document.querySelector('#confirm-pick');
@@ -37,6 +47,22 @@ let glidePitch = 0;
 let sending = false;
 let sensorTimer;
 let lastError;
+let selectedBuild;
+let kartStep = 0;
+function changePart(direction) {
+  const slot = kartSlots[kartStep];
+  const options = kartParts[slot];
+  const current = options.findIndex(part => part.id === selectedBuild[slot]);
+  const next = options[(current + direction + options.length) % options.length];
+  selectedBuild[slot] = next.id;
+  partName.textContent = next.name;
+  queueCommand('kart-part', { slot, part: next.id });
+}
+
+function changeKartStep(command) {
+  for (const button of [kartBack, kartNext, kartUp, kartDown]) button.disabled = true;
+  queueCommand(command);
+}
 
 function tiltResponse(angle) {
   const value = Math.max(0, Math.min(1, (Math.abs(angle) - tiltDeadZone) / (fullSteerAngle - tiltDeadZone)));
@@ -108,13 +134,17 @@ if (!window.isSecureContext || !window.DeviceOrientationEvent) {
   window.addEventListener('deviceorientation', orient);
 }
 
-function queueCommand(command) {
-  commands.push({ command, sequence: ++sequence });
+function queueCommand(command, extra = {}) {
+  commands.push({ command, sequence: ++sequence, ...extra });
   sessionStorage.setItem('pocket-circuit-command', sequence);
   tick();
 }
 for (const button of arrowButtons) button.addEventListener('click', () => queueCommand(button.dataset.arrow));
 confirmPick.addEventListener('click', () => queueCommand('confirm'));
+kartUp.addEventListener('click', () => changePart(-1));
+kartDown.addEventListener('click', () => changePart(1));
+kartBack.addEventListener('click', () => changeKartStep('kart-back'));
+kartNext.addEventListener('click', () => changeKartStep('kart-next'));
 resetKart.addEventListener('click', () => queueCommand('reset'));
 const use = document.querySelector('#fire-shell');
 use.addEventListener('pointerdown', event => {
@@ -179,18 +209,36 @@ function showConnection(error = '') {
   status.textContent = error;
 }
 function showRoom(state) {
-  const key = JSON.stringify(state);
+  const building = state.phase === 'garage';
+  const pending = commands.filter(entry => entry.command.startsWith('kart-'));
+  const key = JSON.stringify([state, building ? pending : []]);
   if (key === lastState) return;
   lastState = key;
   const selecting = state.phase === 'selection';
   const racing = state.phase === 'racing';
   if (race.hidden === racing) clearHeld();
-  lobby.hidden = racing;
+  lobby.hidden = racing || building;
+  garage.hidden = !building;
   race.hidden = !racing;
   racePlayer.textContent = 'P' + state.number;
   resetKart.hidden = !racing || !state.canReset;
   arrows.hidden = !selecting;
-  if (!selecting && !racing) commands.length = 0;
+  if (!selecting && !racing && !building) commands.length = 0;
+  if (building) {
+    selectedBuild = { ...state.build };
+    kartStep = state.kartStep;
+    for (const { slot, part } of pending) if (slot) selectedBuild[slot] = part;
+    const slot = kartSlots[kartStep];
+    const changingStep = pending.some(entry => entry.command !== 'kart-part');
+    garagePlayer.textContent = 'Player ' + state.number;
+    partLabel.textContent = state.ready ? '' : `${kartStep + 1}/3 · ${partLabels[slot]}`;
+    partName.textContent = state.ready ? 'Ready' : kartParts[slot].find(option => option.id === selectedBuild[slot]).name;
+    kartUp.disabled = kartDown.disabled = state.ready || changingStep;
+    kartUp.hidden = kartDown.hidden = state.ready;
+    kartBack.disabled = changingStep || kartStep === 0;
+    kartNext.disabled = changingStep || state.ready;
+    kartNext.textContent = kartStep === kartSlots.length - 1 ? 'Ready' : 'Next';
+  }
   for (const button of arrowButtons) button.disabled = state.ready;
   confirmPick.hidden = !selecting;
   const tiltSlot = racing ? raceTilt : lobbyTilt;

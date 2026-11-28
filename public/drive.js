@@ -12,9 +12,14 @@ import { box, buildScene } from './scenery.js';
 import { botControls, botPace, useBotItem } from './bots.js';
 import { createRaceAudio } from './audio.js';
 import { createDepthLayer } from './depth.js';
+import { chassis, glider as gliderModel, tire } from './kart-model.js';
+import {
+  buildLevels, buildParts, buildStats, cornerSpeedFactor, engineAcceleration, kartParts, partLabels,
+  statLabels, statRanges, steeringRate,
+} from './kart-parts.js';
 import {
   bananaSpinTime, bulletScale, bulletTopSpeed, coinLimit, coinTossSeconds, createTrackItems, goldenMushroomColor, goldenMushroomSeconds,
-  incomingThreat, itemInfo, mushroomColor, mushroomTopSpeed,
+  eightItems, incomingThreat, itemInfo, mushroomColor, mushroomTopSpeed, orbitOffset,
 } from './track-items.js';
 
 const select = id => document.getElementById(id);
@@ -33,12 +38,15 @@ const ranking = select('standings');
 const fullscreenButton = select('fullscreen');
 const layout = document.querySelector('.layout');
 const screens = { menu: select('menu'), pairing: select('pairing'), 'track-selection': select('track-selection'),
-  selection: select('selection'), racing: select('race'), results: select('results') };
+  selection: select('selection'), garage: select('kart-garage'), racing: select('race'), results: select('results') };
 const resultsContinue = select('results-continue');
 const screenFade = select('screen-fade');
 const seats = select('seats');
 const chooseTrackButton = select('continue-to-tracks');
 const startButton = select('start');
+const garageButton = select('continue-to-garage');
+const kartBuilds = select('kart-builds');
+const buildCards = new Map();
 const status = document.querySelector('#phone-status');
 const link = document.querySelector('#pair-link');
 const qr = document.querySelector('#qr');
@@ -93,6 +101,7 @@ const rainbowPaint = Array.from({ length: 24 }, (_, i) => {
   return mix(rainbowColors[start], rainbowColors[(start + 1) % rainbowColors.length], (i % 4) / 4);
 });
 const coinIcon = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#ffcf4f" stroke="#fff1a7" stroke-width="3"/><circle cx="20" cy="20" r="11.5" fill="#d88a23"/><path d="M17 13h6v14h-6z" fill="#fff198"/></svg>';
+const mushroomIcon = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M14 23h12l3 9q-9 7-18 0Z" fill="#ffdfa8"/><path d="M4 21c0-9 7-16 16-16s16 7 16 16q-16 9-32 0Z" fill="#f24f65" stroke="#862839" stroke-width="2"/><circle cx="20" cy="13" r="5" fill="#fff6de"/><circle cx="10" cy="20" r="2.8" fill="#fff6de"/><circle cx="30" cy="20" r="2.8" fill="#fff6de"/></svg>';
 const shockIcon = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M23 2L7 23h12l-2 15 16-22H22z" fill="#fcff9a" stroke="#8e64ff" stroke-width="2"/></svg>';
 const squidIcon = '<svg viewBox="0 0 90 102" aria-hidden="true"><path d="M45 5c-5 0-28 21-34 39-5 15 7 21 14 18l-4 22q-1 10 7 4l8-14-1 19q2 10 9 2l3-14 6 14q8 9 10-2l-2-20 9 13q8 7 9-2l-7-22c9 1 17-5 10-20C73 22 52 5 45 5Z" fill="#fff8f2" stroke="#b0b7e1" stroke-width="3"/><path d="M25 48q8-13 20-2 13-10 22 3l-5 12q-9 6-17-2-8 8-17 2Z" fill="#344059"/><circle cx="36" cy="51" r="4" fill="#69efef"/><circle cx="55" cy="51" r="4" fill="#69efef"/><circle cx="45" cy="68" r="3" fill="#d4b0ed"/></svg>';
 const speedLines = '<svg viewBox="0 0 160 90" preserveAspectRatio="none"><path d="M1 10l18 8M0 29l11 3M0 54l17-2M5 80l17-8M33 89l9-8M68 0l2 7M122 0l-8 9M158 15l-18 6M159 39l-10 1M160 64l-17-4M149 85l-20-9M105 89l-5-7"/></svg>';
@@ -122,9 +131,9 @@ const boomBoxIcon = `<svg viewBox="0 0 64 64" aria-hidden="true">
   </g></svg>`;
 const shellIcon = '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#f3e7d1" d="M4 43c0-7 56-7 56 0v6c0 9-56 9-56 0Z"/><path fill="currentColor" stroke="#ffffff66" stroke-width="2" d="M7 42c0-17 12-30 25-30s25 13 25 30c-8 9-42 9-50 0Z"/><path fill="none" stroke="#19253699" stroke-width="3" d="m32 12-10 14 5 12h10l5-12Zm-10 14L11 30m31-4 11 4M27 38l-8 8m18-8 8 8"/></svg>';
 const turboStages = [
-  { charge: 0.85, duration: 0.65, color: '#5deaff', label: 'MINI TURBO' },
-  { charge: 1.95, duration: 1.05, color: '#ffbd59', label: 'SUPER TURBO' },
-  { charge: 3.4, duration: 1.42, color: '#e999ff', label: 'ULTRA TURBO' },
+  { color: '#5deaff', spark: '#22c7ff', shade: '#0877ee', label: 'MINI TURBO' },
+  { color: '#ffbd59', spark: '#ff9e16', shade: '#ed520d', label: 'SUPER TURBO' },
+  { color: '#e999ff', spark: '#d447ff', shade: '#9619ed', label: 'ULTRA TURBO' },
 ];
 const chase = {
   fieldOfView: 48,
@@ -145,6 +154,7 @@ let reportingRecovery = false;
 let recoveryRetryAt = 0;
 let drawnRound = -1;
 let hostRequest = false;
+let kartRequests = Promise.resolve();
 let live = true;
 let lastFrame = performance.now();
 let pendingTime = 0;
@@ -196,12 +206,12 @@ function reset(car, index) {
     flight: null, glider: 0, landingSquash: 0, wheelFold: 0,
     trickBuffer: 0, trickCount: 0, trickQueued: false, lastBrakeTap: car.controls.brakeTap ?? 0,
     hoverHop: 0, hoverEntered: false,
-    effectTime: 0, surface: 'ON TRACK', surfaceColor: '',
+    effectTime: 0, wheelTravel: 0, surface: 'ON TRACK', surfaceColor: '',
     boostPadAt: -1,
     jumpPadAt: -1, jumpTime: 0, jumpHeight: 0,
     pillarCooldown: 0,
     bumpX: 0, bumpZ: 0, roadRoute: null, passCooldown: 0, trickFlashAt: -Infinity,
-    inventoryItems: [], itemBoxCount: 0, itemReadyCount: 0, itemUseCount: 0, itemRow: null,
+    inventoryItems: [], itemBoxCount: 0, itemReadyCount: 0, itemUseCount: 0, itemBox: null,
     nextItemUse: 0, boomerangOut: false, botNextUse: 0,
     fireQueued: false, lastShellShot: car.controls.shellShot ?? 0, wallContact: false,
     canReset: false, resetQueued: false, resetCooldown: 0, lastReset: car.controls.resetRequest ?? 0,
@@ -232,7 +242,8 @@ function createViews(players) {
   const viewCount = room.mode === 'play' ? 4 : 1;
   views.dataset.count = viewCount;
   cars = players.map(player => {
-    const car = { ...player, camera: {}, controls: player, audioState: {} };
+    const parts = buildParts(player.build);
+    const car = { ...player, parts, stats: buildStats(parts), camera: {}, controls: player, audioState: {} };
     const marker = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     const circle = document.createElementNS(marker.namespaceURI, 'circle');
     circle.setAttribute('r', player.bot ? '2.7' : '4.1');
@@ -388,13 +399,16 @@ resultsContinue.addEventListener('click', async () => {
 });
 for (const [button, action] of [['single-mode', 'single'], ['test-mode', 'test'], ['play-mode', 'play'], ['back', 'menu'],
   ['continue-to-tracks', 'choose-track'], ['continue-to-drivers', 'continue'],
-  ['back-to-tracks', 'back-to-tracks'], ['start', 'start']]) {
+  ['back-to-tracks', 'back-to-tracks'], ['continue-to-garage', 'choose-kart'],
+  ['back-to-drivers', 'back-to-drivers'], ['start', 'start']]) {
   select(button).addEventListener('click', () => {
     if (action === 'start') {
       audio.unlock();
       if (room.track === 'summit') audio.preloadSummit();
+      kartRequests.then(() => host(action));
+    } else {
+      host(action);
     }
-    host(action);
   });
 }
 
@@ -426,7 +440,7 @@ const trackCards = new Map(trackList.map(item => {
 
 function updateLobby() {
   const players = room.players.filter(player => player.connected);
-  const signature = JSON.stringify([room.phase, room.mode, room.soloPick, room.track, players]);
+  const signature = JSON.stringify([room.phase, room.mode, room.soloPick, room.soloBuild, room.track, players]);
   if (signature === rosterSignature) return;
   rosterSignature = signature;
   if (room.phase === 'pairing') {
@@ -456,6 +470,10 @@ function updateLobby() {
       button.setAttribute('aria-checked', String(id === room.track));
     }
   }
+  if (room.phase === 'garage') {
+    updateGarage(players);
+    return;
+  }
   if (room.phase !== 'selection') return;
   const picks = players.length ? players : [{ number: 1, character: room.soloPick, ready: true }];
   for (const [index, button] of characterCards.entries()) {
@@ -472,9 +490,94 @@ function updateLobby() {
       button.style.boxShadow = '';
     }
   }
-  startButton.disabled = (room.mode === 'play' && !players.length) || players.some(player => !player.ready);
+  garageButton.disabled = (room.mode === 'play' && !players.length) || players.some(player => !player.ready);
   select('lobby-help').textContent = players.length
     ? 'Use the arrows on your phone, then confirm your driver.' : 'Select a driver to race with the keyboard.';
+}
+
+function updateGarage(players) {
+  const keyboard = room.garageKeyboard;
+  const builds = keyboard ? [{ number: 1, character: room.soloPick, build: room.soloBuild, keyboard: true }] : players;
+  startButton.disabled = (!keyboard && !players.length) || players.some(player => !player.ready);
+  select('kart-help').textContent = keyboard ? 'Choose a body, wheels, and glider.' : players.length
+    ? 'Use the phone arrows to choose parts, then tap Ready.' : 'Waiting for a player to reconnect.';
+  kartBuilds.dataset.count = room.mode === 'play' ? '4' : '1';
+  const active = new Set();
+  for (const player of builds) {
+    const key = player.keyboard ? 'keyboard' : player.number;
+    active.add(key);
+    let card = buildCards.get(key);
+    if (!card) {
+      card = document.createElement('article');
+      card.className = 'kart-build';
+      card.style.setProperty('--seat', playerColors[player.number - 1]);
+      card.dataset.player = player.number;
+      card.innerHTML = '<header><strong></strong></header><div class="kart-part-list"></div>' +
+        '<div class="kart-preview"><canvas width="440" height="245" role="img"></canvas><dl class="kart-stats"></dl></div>' +
+        '<div class="kart-ready" hidden>Ready</div>';
+      const list = card.querySelector('.kart-part-list');
+      for (const [slot, choices] of Object.entries(kartParts)) {
+        const row = document.createElement('div');
+        const previous = player.keyboard ? `<button type="button" data-dir="-1" aria-label="Previous ${partLabels[slot]}">▲</button>` : '';
+        const next = player.keyboard ? `<button type="button" data-dir="1" aria-label="Next ${partLabels[slot]}">▼</button>` : '';
+        row.className = 'kart-reel';
+        row.innerHTML = `<span class="kart-reel-label">${partLabels[slot]}</span>` +
+          `<div class="kart-reel-track">${previous}<span></span><strong></strong><span></span>${next}</div>`;
+        row.dataset.slot = slot;
+        for (const button of row.querySelectorAll('button')) {
+          button.addEventListener('click', () => {
+            const direction = Number(button.dataset.dir);
+            kartRequests = kartRequests.then(() => {
+              const index = choices.findIndex(option => option.id === room.soloBuild[slot]);
+              return host('kart-part', { slot, part: choices[(index + direction + choices.length) % choices.length].id });
+            });
+          });
+        }
+        list.append(row);
+      }
+      buildCards.set(key, card);
+      kartBuilds.append(card);
+    }
+    card.querySelector('header strong').textContent = `P${player.number} · ${roster[player.character].name}`;
+    card.querySelector('.kart-ready').hidden = !player.ready;
+    const activeSlot = Object.keys(kartParts)[player.kartStep];
+    const parts = buildParts(player.build);
+    for (const row of card.querySelectorAll('[data-slot]')) {
+      const { slot } = row.dataset;
+      const part = parts[slot];
+      row.title = part.detail;
+      row.classList.toggle('active', slot === activeSlot);
+      const choices = kartParts[slot];
+      const index = choices.indexOf(part);
+      const [before, current, after] = row.querySelectorAll('.kart-reel-track span, .kart-reel-track strong');
+      setText(before, choices[(index + choices.length - 1) % choices.length].name);
+      if (current.textContent && current.textContent !== part.name && !reduceMotion.matches) {
+        const incoming = current.textContent === choices[(index + 1) % choices.length].name ? '-42%' : '42%';
+        current.animate([{ opacity: 0, transform: `translateY(${incoming})` }, { opacity: 1, transform: 'none' }], 140);
+      }
+      setText(current, part.name);
+      setText(after, choices[(index + 1) % choices.length].name);
+    }
+    const modelKey = JSON.stringify([player.character, player.build]);
+    if (card.dataset.model === modelKey) continue;
+    card.dataset.model = modelKey;
+    const stats = buildLevels(parts);
+    card.querySelector('dl').innerHTML = Object.entries(statLabels).map(([stat, label]) => {
+      const [min, max] = statRanges[stat];
+      const progress = (stats[stat] - min) / (max - min);
+      const segments = Array.from({ length: 7 }, (_, i) =>
+        `<i style="--fill:${Math.max(0, Math.min(1, progress * 7 - i)) * 100}%"></i>`).join('');
+      return `<div><dt>${label}</dt><dd role="meter" aria-label="${label}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${stats[stat]}">${segments}</dd></div>`;
+    }).join('');
+    const canvas = card.querySelector('canvas');
+    canvas.setAttribute('aria-label', Object.values(parts).map(part => part.name).join(', '));
+    previewKart(canvas, player.character, parts);
+  }
+  for (const [key, card] of buildCards) {
+    if (active.has(key)) continue;
+    card.remove();
+    buildCards.delete(key);
+  }
 }
 
 function seatBadge(player, showReady = false) {
@@ -523,6 +626,7 @@ function updateRoom(state) {
     if (room.phase === 'pairing') select('pair-heading').focus();
     if (room.phase === 'track-selection') select('track-heading').focus();
     if (room.phase === 'selection') select('driver-heading').focus();
+    if (room.phase === 'garage') select('kart-heading').focus();
     if (room.phase === 'results') {
       showResults();
       select('results-heading').focus();
@@ -588,8 +692,8 @@ function down(...names) {
   return Number(names.some(key => keys.has(key)));
 }
 
-function turboStage(charge) {
-  return turboStages.findLast(stage => charge >= stage.charge);
+function turboStage(car) {
+  return turboStages[car.stats.turboThresholds.findLastIndex(threshold => car.charge >= threshold)];
 }
 
 function applyRecovery(car) {
@@ -643,9 +747,10 @@ function physics(car, dt, pace) {
   const cpu = cpuDriving(car);
   if (cpu && !finished) pace *= botPace(car.number);
   const raceTime = elapsed - raceStart;
-  if (car.inkAt <= raceTime && car.inkUntil > raceTime) pace *= 0.86;
+  const inked = car.inkAt <= raceTime && car.inkUntil > raceTime;
+  if (inked) pace *= 0.97;
   if (car.shockUntil > raceTime) pace *= 0.70;
-  pace *= 1 + car.coins * 0.004;
+  const groundSpeed = roadTopSpeed * pace * (car.stats.speed + car.coins * (0.05 / 7.75));
   const autoDrive = cpu || finished || bullet;
   const brakeTap = car.controls.brakeTap ?? 0;
   const trickTap = !autoDrive && car.spinTime <= 0 && (car.trickQueued || brakeTap > car.lastBrakeTap);
@@ -730,14 +835,14 @@ function physics(car, dt, pace) {
   }
   car.jumpHeight = car.jumpTime > 0 ? Math.sin(Math.PI * (1 - car.jumpTime / 0.82)) * 4.25 : 0;
   const driftHeld = throttle > 0 && (driftButton || keyboardDrift);
-  const canDrift = !bullet && !car.flight && !car.jumpTime && car.speed > 7;
+  const canDrift = !bullet && !car.flight && !car.jumpTime && car.speed > groundSpeed * (car.driftDirection ? 0.50 : 0.55);
   const mushroomBoost = car.boostTime > 0 &&
     (car.boostColor === mushroomColor || car.boostColor === goldenMushroomColor);
   const trickBoost = car.boostTime > 0 && car.boostColor === trickBoostColor;
   if (car.driftDirection && (!driftHeld || !canDrift || !canDrive)) {
-    const turbo = turboStage(car.charge);
+    const turbo = turboStage(car);
     if (!driftHeld && canDrift && onRoad && throttle > 0 && turbo && !mushroomBoost && !trickBoost) {
-      car.boostTime = turbo.duration;
+      car.boostTime = car.stats.turboSeconds[turboStages.indexOf(turbo)];
       car.boostColor = turbo.color;
       car.speed = Math.max(car.speed, 25);
     }
@@ -750,16 +855,18 @@ function physics(car, dt, pace) {
     car.slip = car.driftDirection * 0.40;
   }
   const drifting = car.driftDirection !== 0;
-  if (drifting) car.charge += dt * (0.78 + Math.max(0, steer * car.driftDirection) * 0.62);
+  if (drifting) car.charge += 60 * dt * (steer * car.driftDirection >= 0.52 ? 5 : 2);
   const hoverBoost = hover >= 0.5 && car.boostColor === hoverBoostColor;
   car.boostTime = onRoad || hoverBoost || mushroomBoost ? Math.max(0, car.boostTime - dt) : 0;
   car.effectTime += dt;
   const boosting = car.boostTime > 0;
   const mushroom = boosting && mushroomBoost;
   const launchBoost = boosting && car.boostColor === launchBoostColor;
-  const onRoadSpeed = drifting ? driftTopSpeed : boosting ? 31 : roadTopSpeed * pace;
+  const turboBoost = boosting && turboStages.some(stage => stage.color === car.boostColor);
+  const onRoadSpeed = boosting ? (turboBoost ? groundSpeed * car.stats.turboSpeed : 31) :
+    drifting ? driftTopSpeed : groundSpeed * cornerSpeedFactor(car.steering, car.stats.handling);
   const maxSpeed = mushroom ? mushroomTopSpeed : boosting && trickBoost ? trickBoostSpeed : star ? roadTopSpeed * 1.18 :
-    onRoad || (hoverBoost && boosting) ? onRoadSpeed : roadTopSpeed * pace * grassSpeedFactor;
+    onRoad || (hoverBoost && boosting) ? onRoadSpeed : groundSpeed * grassSpeedFactor * car.stats.traction;
   car.steering += (steer - car.steering) * (1 - Math.exp(-12 * dt));
   if (bullet) {
     advanceBullet(track, car, road, bulletTopSpeed, dt);
@@ -774,20 +881,22 @@ function physics(car, dt, pace) {
   } else if (throttle) {
     const braking = Math.sign(car.speed) !== throttle && Math.abs(car.speed) > 0.2;
     const acceleration = braking ? 24 : throttle < 0 ? 7 : boosting ? 31 :
-      (13 - 5 * Math.max(0, car.speed) / maxSpeed) * (onRoad ? pace : 1);
+      engineAcceleration(car.speed, maxSpeed, car.stats);
     car.speed += throttle * acceleration * dt;
   } else {
     car.speed *= Math.exp(-(onRoad || star ? 0.31 : 0.68) * dt);
     if (Math.abs(car.speed) < 0.08) car.speed = 0;
   }
   if (!bullet && !car.flight && car.speed > maxSpeed) car.speed = Math.max(maxSpeed, car.speed - (onRoad ? 34 : 15) * dt);
-  car.speed = Math.max(-6, drifting && !mushroom && !star && !(boosting && trickBoost)
+  car.speed = Math.max(-6, drifting && !boosting && !star
     ? Math.min(driftTopSpeed, car.speed) : car.speed);
+  car.wheelTravel += car.speed * dt / kartScale;
   const grip = 1 - Math.exp(-(drifting ? 7 : 9) * dt);
   const driftSteer = car.steering * car.driftDirection;
   const slip = car.driftDirection * (0.40 + 0.14 * driftSteer);
   car.slip += (slip - car.slip) * grip;
-  const movingTurnRate = car.speed / (3.8 + Math.abs(car.speed) * 0.42);
+  const steeringGrip = inked ? 0.78 : onRoad ? 1 : Math.min(1, 0.80 * car.stats.traction);
+  const movingTurnRate = steeringRate(car.speed, groundSpeed, car.stats, drifting, Boolean(car.flight), steeringGrip);
   const turnRate = car.wallContact && throttle ? Math.sign(car.speed || throttle) *
     Math.max(0.85, Math.abs(movingTurnRate)) : movingTurnRate;
   const turnInput = drifting ? car.driftDirection * (0.10 + driftSteer * 1.28) : car.steering;
@@ -802,7 +911,7 @@ function physics(car, dt, pace) {
       const error = Math.atan2(Math.sin(heading - car.yaw), Math.cos(heading - car.yaw));
       if (Math.abs(error) < 1.15) car.yaw += error * (1 - Math.exp(-5 * hover * dt));
     }
-    if (!spinning) car.yaw += turnInput * turnRate * (car.flight ? 0.53 : 1) * (autoDrive ? 1 : 0.93) * dt;
+    if (!spinning) car.yaw += turnInput * turnRate * (autoDrive ? 1 : 0.93) * dt;
     car.x += (Math.sin(car.yaw) * car.speed + car.bumpX) * dt;
     car.z += (Math.cos(car.yaw) * car.speed + car.bumpZ) * dt;
     if (guide) {
@@ -824,7 +933,7 @@ function physics(car, dt, pace) {
   if (car.trickCount !== previousTrick) car.trickFlashAt = raceTime;
   car.wallContact = wall;
   updateWrongWay(car, road, dt);
-  const stage = drifting && turboStage(car.charge);
+  const stage = drifting && turboStage(car);
   car.spinTime = Math.max(0, car.spinTime - dt);
   car.hoverSpin = Math.max(0, car.hoverSpin - dt);
   car.surface = bullet ? 'BULLET BILL' : star ? 'RAINBOW STAR' :
@@ -1055,7 +1164,30 @@ function queueFace({ points, color, cull, opacity = 1 }) {
   projected.push(entry);
 }
 
-function carMesh(car) {
+const kartMaterials = roster.map(driver => Object.fromEntries(Object.entries({
+  body: driver.kart, accent: driver.accent, light: '#acfff9', trim: driver.ink,
+  rubber: '#24303c', tread: '#131c27', metal: '#a1b8c8', dark: '#28323f',
+  seat: '#40516a', tail: '#ff543e', ceramic: '#fff0d8', silver: '#c9d9eb',
+}).map(([key, color]) => [key, Array.from({ length: 4 }, (_, shade) =>
+  mix(color, '#102032', (3 - shade) * 0.11))])));
+const wheelMaterials = Object.fromEntries(kartParts.wheels.map(wheels => [wheels.id, kartMaterials.map(materials => {
+  if (!wheels.rim) return materials;
+  const accent = materials.accent.map((_, shade) => mix(wheels.rim, '#102032', (3 - shade) * 0.11));
+  return { ...materials, accent,
+    ...(wheels.id === 'tread' ? { tread: ['#233951', '#34495e', '#3a5267', '#485e70'] } : {}) };
+})]));
+
+function appendKartPart(mesh, model, transform, materials, hubGlow = false) {
+  const points = model.vertices.map(transform);
+  for (const [face, material, shade] of model.faces) {
+    mesh.push({
+      points: face.map(index => points[index]),
+      color: hubGlow && material === 'accent' ? '#7af6f2' : materials[material][shade],
+    });
+  }
+}
+
+function carMesh(car, preview = false) {
   const spin = car.spinTime > 0 ? tau * (1 - car.spinTime / bananaSpinTime) :
     car.hoverSpin > 0 ? car.hoverSpinDirection * tau * (1 - car.hoverSpin / hoverSpinSeconds) : 0;
   const jumpTrick = car.jumpTime > 0 && elapsed - raceStart - car.trickFlashAt < trickSpinSeconds;
@@ -1065,8 +1197,9 @@ function carMesh(car) {
   const sin = Math.sin(car.yaw + car.slip + spin + trickSpin);
   const cos = Math.cos(car.yaw + car.slip + spin + trickSpin);
   const driver = roster[car.character];
+  const materials = kartMaterials[car.character];
   const mesh = [];
-  const surface = track.profile(car.z, car.x, car.roadRoute);
+  const surface = preview ? { y: 0, z: 0, sin: 0, cos: 1 } : track.profile(car.z, car.x, car.roadRoute);
   if (car.flight) surface.y = car.flight.y;
   const hover = car.wheelFold;
   const hopPhase = 1 - car.hoverHop / hoverHopSeconds;
@@ -1109,17 +1242,36 @@ function carMesh(car) {
   const wheelTilt = hover * Math.PI / 2;
   const tiltSin = Math.sin(wheelTilt);
   const tiltCos = Math.cos(wheelTilt);
+  const { body, wheels, glider } = car.parts;
+  const [bodyWidth, bodyHeight, bodyLength] = body.scale;
+  const rideHeight = 0.35 * (wheels.radius - 1);
+  const bodyPlace = ([x, y, z]) => place([x * bodyWidth, y * bodyHeight + rideHeight, z * bodyLength]);
   if (car.glider > 0.015) {
     const deployment = car.glider;
-    const mast = 1.85 + 1.4 * deployment;
-    box(mesh, place, -0.065, 1.15, -0.5, 0.13, mast - 1.15, 0.13, ['#b9d2dc']);
-    for (const side of [-1, 1]) {
-      const flutter = (Math.sin(elapsed * 12 + side * 1.15) * 0.105 + Math.sin(elapsed * 6) * 0.14) * deployment;
-      const tip = [side * (0.2 + 4.0 * deployment), mast - 0.4 * deployment + flutter, -1.36 + flutter * 0.5];
-      const ridge = [0, mast + 0.36 * deployment, 0.46];
-      const tail = [0, mast - 0.14, -1.63];
-      mesh.push({ points: [tip, ridge, tail].map(place), color: side < 0 ? driver.kart : driver.accent });
-      mesh.push({ points: [tip, tail, [side * 0.62 * deployment, mast + 0.16, -0.3]].map(place), color: '#c9f4ee' });
+    const mast = 1.85 + 1.4 * deployment + rideHeight;
+    box(mesh, place, -0.065, 1.15 + rideHeight, -0.5, 0.13, mast - 1.15 - rideHeight, 0.13, ['#b9d2dc']);
+    const wingPlace = ([x, y, z]) => {
+      const flutter = (Math.sin(elapsed * 12 + Math.sign(x) * 1.15) * 0.105 +
+        Math.sin(elapsed * 6) * 0.14) * deployment * Math.abs(x) / 4.08;
+      return place([x * deployment, mast + y * deployment + flutter,
+        z * (0.42 + 0.58 * deployment) - 0.28 + flutter * 0.5]);
+    };
+    if (glider.id === 'sail') {
+      for (const side of [-1, 1]) {
+        const panels = [
+          [[0, 0.34, 1.13], [2.1, 0.33, 0.96], [2.3, 0.27, -1.26], [0, 0.13, -1.45]],
+          [[2.1, 0.33, 0.96], [3.85, 0.1, 0.63], [4.35, -0.08, -0.9], [2.3, 0.27, -1.26]],
+        ];
+        for (const [i, panel] of panels.entries()) {
+          mesh.push({ points: panel.map(([x, y, z]) => wingPlace([x * side, y, z])),
+            color: i === 0 ? materials.ceramic[3] : materials.accent[2] });
+        }
+      }
+    } else if (glider.id === 'dart') {
+      appendKartPart(mesh, gliderModel, ([x, y, z]) =>
+        wingPlace([x * 0.73, y * 0.48 - Math.abs(x) * 0.06, z * 0.92 - Math.abs(x) * 0.35]), materials);
+    } else {
+      appendKartPart(mesh, gliderModel, wingPlace, materials);
     }
   }
   for (const side of [-1, 1]) {
@@ -1128,59 +1280,42 @@ function carMesh(car) {
       const wheelYaw = rear ? 0 : car.steering * 0.32 * (1 - hover);
       const wheelCos = Math.cos(wheelYaw);
       const wheelSin = Math.sin(wheelYaw);
-      const radius = rear ? 0.48 : 0.38;
-      const tireWidth = rear ? 0.44 : 0.34;
+      const radius = (rear ? 0.54 : 0.42) * wheels.radius;
+      const tireWidth = (rear ? 0.52 : 0.40) * wheels.width;
+      const wheelSpin = car.wheelTravel / radius;
+      const spinSin = Math.sin(wheelSpin), spinCos = Math.cos(wheelSpin);
       const wheelPlace = ([x, y, z]) => {
-        const across = x * tiltCos - y * tiltSin * side;
-        const up = x * tiltSin * side + y * tiltCos;
-        return place([side * (1.02 + 0.22 * hover) + across * wheelCos + z * wheelSin,
-          up + radius, axle * 0.98 - across * wheelSin + z * wheelCos]);
+        const axlePoint = x * tireWidth * side;
+        const spunY = (y * spinCos - z * spinSin) * radius;
+        const spunZ = (y * spinSin + z * spinCos) * radius;
+        const across = axlePoint * tiltCos - spunY * tiltSin * side;
+        const up = axlePoint * tiltSin * side + spunY * tiltCos;
+        return place([side * (1.08 * body.stance + 0.22 * hover) + across * wheelCos + spunZ * wheelSin,
+          up + radius, axle * 0.98 * body.wheelbase - across * wheelSin + spunZ * wheelCos]);
       };
-      const inner = wheelRing(wheelPlace, -side * tireWidth / 2, radius);
-      const outer = wheelRing(wheelPlace, side * tireWidth / 2, radius);
-      const inset = wheelRing(wheelPlace, side * (tireWidth / 2 + 0.006), radius * 0.56);
-      const cap = wheelRing(wheelPlace, side * (tireWidth / 2 + 0.012), radius * 0.22);
-      for (let i = 0; i < inner.length; i++) {
-        const j = (i + 1) % inner.length;
-        mesh.push({ points: [inner[i], inner[j], outer[j], outer[i]],
-          color: ['#303b41', '#253038', '#19252b'][i % 3] });
-        mesh.push({ points: [outer[i], outer[j], inset[j], inset[i]], color: '#242e35' });
-        mesh.push({ points: [inset[i], inset[j], cap[j], cap[i]],
-          color: i % 2 ? '#738b8d' : '#a1b8b3' });
-      }
-      mesh.push({ points: inner, color: '#242e35' });
-      mesh.push({ points: cap, color: hover > 0.55 ? '#7af6f2' : driver.accent });
+      appendKartPart(mesh, tire, wheelPlace, wheelMaterials[wheels.id][car.character], hover > 0.55);
     }
   }
-  const outline = [[-0.56, -1.5], [0.56, -1.5], [0.77, -0.95], [0.73, 0.26],
-    [0.46, 1.54], [-0.46, 1.54], [-0.73, 0.26], [-0.77, -0.95]];
-  const base = outline.map(([x, z]) => place([x, 0.25, z]));
-  const shell = outline.map(([x, z]) => place([x * 0.91, 0.57 + 0.12 * Math.max(0, z), z]));
-  for (let i = 0; i < outline.length; i++) {
-    const j = (i + 1) % outline.length;
-    mesh.push({ points: [base[i], base[j], shell[j], shell[i]],
-      color: driver.ink });
-  }
-  mesh.push({ points: shell, color: driver.kart });
-  box(mesh, place, -0.12, 0.686, 0.84, 0.24, 0.016, 0.62, [driver.accent]);
-  box(mesh, place, -0.35, 0.58, -0.67, 0.70, 0.14, 0.69, ['#24343b']);
-  box(mesh, place, -0.40, 0.69, -0.70, 0.80, 0.66, 0.22,
-    ['#29404b', '#426371', '#3d6470', '#426371', '#538581']);
-  box(mesh, place, -0.29, 0.62, 0.36, 0.58, 0.26, 0.23, ['#29404b', '#3d6470', '#3d6470', '#3d6470', '#538581']);
-  box(mesh, place, -0.40, 0.86, 0.31, 0.80, 0.07, 0.19, ['#26363d']);
-  box(mesh, place, -0.76, 0.28, -1.57, 1.52, 0.13, 0.17, ['#253238']);
-  for (const x of [-0.51, 0.38]) box(mesh, place, x, 0.44, -1.51, 0.13, 0.11, 0.13, ['#ff886a']);
-  wingMesh(mesh, place, driver);
-  driverMesh(mesh, place, car, driver);
+  appendKartPart(mesh, chassis, bodyPlace, materials);
+  bodyTrim(mesh, bodyPlace, body.id, driver);
+  driverMesh(mesh, ([x, y, z]) => place([x, y + rideHeight + 0.58 * (bodyHeight - 1), z]), car, driver);
+  if (preview) return mesh;
   const held = car.inventoryItems[0];
   if (held && !held.roulette && car.finishedAt === null) {
     const hover = 0.34 + 0.12 * Math.sin(car.effectTime * 5);
     const projectile = itemInfo[held.type].projectile;
-    if (projectile || held.type === 'green') {
+    if (held.type === 'eight') {
+      for (const [i, type] of held.remaining.entries()) {
+        if (!type) continue;
+        const [offX, offZ] = orbitOffset(car, i, eightItems.length);
+        for (const face of type === 'coin' ? coinMesh : itemMeshes[type]) {
+          mesh.push({ ...face, points: face.points.map(([x, y, z]) =>
+            place([x * 0.58 + offX, y * 0.58 + hover, z * 0.58 + offZ])) });
+        }
+      }
+    } else if (projectile || held.type === 'green') {
       for (let i = 0; i < held.uses; i++) {
-        const orbit = car.effectTime * 2.4 + i * tau / held.uses;
-        const offX = projectile ? Math.cos(orbit) * 2.8 : 0;
-        const offZ = projectile ? Math.sin(orbit) * 3.1 : -2.65;
+        const [offX, offZ] = projectile ? orbitOffset(car, i, held.uses) : [0, -2.65];
         for (const face of itemMeshes[projectile ?? 'green']) {
           mesh.push({ ...face, points: face.points.map(([x, y, z]) => place([
             x * 0.8 + offX, y * 0.8 + hover, z * 0.8 + offZ,
@@ -1207,11 +1342,34 @@ function carMesh(car) {
   return mesh;
 }
 
-// Each model gets its own rear wing: a slim blade, a wide plane, a tall wing with
-// end plates, a stacked twin, or none at all with a low diffuser instead.
-function wingMesh(mesh, place, driver) {
-  const body = mix(driver.kart, '#000000', 0.28);
-  const colors = [body, driver.accent, body, driver.accent, driver.accent];
+function bodyTrim(mesh, place, model, driver) {
+  const paint = mix(driver.kart, '#000000', 0.28);
+  const colors = [paint, driver.accent, paint, driver.accent, driver.accent];
+  if (model === 'trail') {
+    const cage = ['#405f76', '#a2c1d5', '#769aaf'];
+    for (const x of [-0.66, 0.52]) {
+      box(mesh, place, x, 0.52, -0.93, 0.14, 1.42, 0.15, cage);
+      box(mesh, place, x, 1.79, -0.93, 0.14, 0.14, 1.34, cage);
+      box(mesh, ([px, y, z]) => place([px, y, z - (y - 0.56) * 0.48]),
+        x, 0.56, 0.92, 0.14, 1.36, 0.15, cage);
+    }
+    box(mesh, place, -0.66, 1.79, -0.93, 1.32, 0.14, 0.16, cage);
+    box(mesh, place, -0.95, 0.29, 1.48, 1.90, 0.24, 0.22, cage);
+  } else if (model === 'arrow') {
+    box(mesh, place, -0.94, 0.31, 1.19, 1.88, 0.12, 0.52, colors);
+    box(mesh, place, -0.96, 1.09, -1.68, 1.92, 0.13, 0.47, colors);
+    for (const x of [-0.66, 0.53]) box(mesh, place, x, 0.55, -1.55, 0.13, 0.54, 0.21, ['#536e70']);
+  } else if (model === 'zip') {
+    ellipsoid(mesh, place, [0, 0.44, 1.40], [0.79, 0.28, 0.50], colors, 4, 8);
+    for (const x of [-0.68, 0.68]) {
+      ellipsoid(mesh, place, [x, 0.46, -1.55], [0.20, 0.21, 0.24], ['#5e708a', '#add5e2'], 3, 8);
+    }
+  } else {
+    standardSpoiler(mesh, place, driver, colors);
+  }
+}
+
+function standardSpoiler(mesh, place, driver, colors) {
   const planes = {
     slim: [[1.5, 0.95, 0.30]], wide: [[1.9, 0.93, 0.42]], tall: [[1.55, 1.15, 0.36]],
     twin: [[1.6, 0.88, 0.28], [1.6, 1.10, 0.28]], none: [],
@@ -1221,6 +1379,38 @@ function wingMesh(mesh, place, driver) {
   for (const [width, y, depth] of planes) box(mesh, place, -width / 2, y, -1.44 - (depth - 0.42) / 2, width, 0.09, depth, colors);
   if (driver.wing === 'tall') for (const side of [-1, 1]) box(mesh, place, side * 0.82 - 0.04, 0.95, -1.45, 0.08, 0.42, 0.4, [driver.accent]);
   if (driver.wing === 'none') box(mesh, place, -0.82, 0.34, -1.64, 1.64, 0.16, 0.26, [driver.accent]);
+}
+
+function previewKart(canvas, character, parts) {
+  const context = canvas.getContext('2d');
+  const { width, height } = canvas;
+  context.clearRect(0, 0, width, height);
+  const scale = Math.min(width / 5.8, height / 3.1);
+  const faces = carMesh({ character, parts, x: 0, z: 0, yaw: 0, speed: 0, slip: 0, steering: 0,
+    wheelFold: 0, wheelTravel: 0, hoverHop: 0, effectTime: 0, landingSquash: 0, glider: 1 }, true);
+  const yaw = 0.67, pitch = 0.24;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const vertical = Math.cos(pitch), tilt = Math.sin(pitch);
+  const projected = faces.map(face => {
+    let depth = 0;
+    const points = face.points.map(([x, y, z]) => {
+      const toward = x * sin + z * cos;
+      depth += toward * vertical + y * tilt;
+      return [width / 2 + (x * cos - z * sin) * scale, height * 0.84 + (toward * tilt - y * vertical) * scale];
+    });
+    return { points, depth: depth / points.length, color: face.color };
+  });
+  projected.sort((a, b) => a.depth - b.depth);
+  for (const { points, color } of projected) {
+    context.beginPath();
+    context.moveTo(...points[0]);
+    for (const point of points.slice(1)) context.lineTo(...point);
+    context.closePath();
+    context.fillStyle = context.strokeStyle = color;
+    context.lineWidth = 0.65;
+    context.fill();
+    context.stroke();
+  }
 }
 
 function ellipsoid(mesh, place, center, radii, shades, bands = 5, slices = 10) {
@@ -1289,21 +1479,24 @@ function avatar(driver) {
   return `<svg viewBox="0 0 80 78" aria-hidden="true">${faces.map(face => face.polygon).join('')}</svg>`;
 }
 
-function wheelRing(place, x, radius) {
-  return Array.from({ length: 12 }, (_, i) => {
-    const angle = i * tau / 12;
-    return place([x, radius * Math.cos(angle), radius * Math.sin(angle)]);
-  });
-}
+const sparkShapes = [
+  { vertices: [[0, 1, 0], [0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1.4], [0, 0, 1.4]],
+    faces: [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5]] },
+  { vertices: [[-1, -0.35, 0.6], [0.65, -0.45, 0.6], [-0.15, 0.65, 0.6], [0.7, 0.35, -4]],
+    faces: [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]] },
+  { vertices: [[0, 0.6, 1.4], [-0.6, -0.4, 0.9], [0.7, -0.4, 0.9],
+      [0, 0.3, -1.8], [-0.4, -0.3, -2], [0.45, -0.3, -2]],
+    faces: [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 3, 0]] },
+];
 
 function drawTurbo(car) {
-  const stage = turboStage(car.charge);
+  const stage = turboStage(car);
   const rainbow = car.powerTime > 0 && car.power === 'star';
   const boosting = car.boostTime > 0 || car.powerTime > 0;
   const drifting = Boolean(car.driftDirection) && !car.flight && !car.jumpTime;
   const trickAge = elapsed - raceStart - car.trickFlashAt;
   if (!drifting && !boosting && trickAge >= 0.52) return;
-  const color = car.powerTime > 0 ? itemInfo[car.power].color : boosting ? car.boostColor : stage?.color ?? '#fff2a8';
+  const color = car.powerTime > 0 ? itemInfo[car.power].color : boosting ? car.boostColor : stage?.spark ?? '#ffd22b';
   const sin = Math.sin(car.yaw + car.slip);
   const cos = Math.cos(car.yaw + car.slip);
   const surface = track.profile(car.z, car.x, car.roadRoute);
@@ -1319,33 +1512,51 @@ function drawTurbo(car) {
   if (!drifting && !boosting) return;
   const atTire = (x, y, z) => surfaceOffset(car.x, surface, kartScale * (x * cos + z * sin),
     y * kartScale, kartScale * (z * cos - x * sin));
+  const particle = (ring, low, high, tint, shade, opacity) => {
+    for (let j = 0; j < ring.length; j++) {
+      const next = ring[(j + 1) % ring.length];
+      queueFace({ color: tint, opacity, points: [ring[j], next, high] });
+      queueFace({ color: shade, opacity, points: [next, ring[j], low] });
+    }
+  };
   for (const side of [-1, 1]) {
     if (drifting) {
       for (let i = 0; i < 4; i++) {
         const t = (car.effectTime * 3.1 + i * 0.25) % 1;
         const x = side * (1.3 + t * 1.65), y = 0.12 + t * 0.24, z = -1.18 - t * 2.8;
-        const puff = 0.14 + t * 0.60;
-        queueFace({ color: '#c0c0c5', opacity: (1 - t) * 0.34,
-          points: [atTire(x - puff, y, z), atTire(x, y + puff * 0.22, z - puff), atTire(x + puff, y, z),
-            atTire(x, Math.max(0.04, y - puff * 0.19), z + puff)] });
+        const puff = 0.17 + t * 0.74;
+        particle([atTire(x - puff, y, z), atTire(x, y, z - puff), atTire(x + puff, y, z),
+          atTire(x, y, z + puff)], atTire(x, Math.max(0.04, y - puff * 0.16), z),
+        atTire(x, y + puff * 0.34, z), '#b5b6c4', '#797d8d', (1 - t) * 0.29);
       }
     }
     for (let i = 0; i < (boosting ? 15 : 9); i++) {
-      const t = (car.effectTime * (boosting ? 5.8 : 4.1) + i * 0.618) % 1;
-      const x = side * (0.96 + t * (boosting ? 0.75 : 0.35));
-      const z = -1.04 - t * (boosting ? 6.5 : 1.3);
-      const y = boosting ? 0.15 + Math.sin(t * Math.PI) * 0.85 : 0.05 + (1 - t) * 0.13;
-      const size = 0.035 + (1 - t) * (boosting ? 0.22 : 0.26);
-      const tint = rainbow ? rainbowColors[(i + Math.floor(car.effectTime * 15)) % rainbowColors.length] :
-        boosting && t < 0.25 ? '#fff2b0' : color;
-      const world = atTire(x, y, z);
+      const life = car.effectTime * (boosting ? 5.8 : 3.8) + i * 0.618 + side * 0.13 + 1;
+      const t = life % 1;
+      const seed = Math.floor(life) * 151 + i * 53 + car.number * 23 + side * 997;
+      const sample = salt => {
+        const value = Math.sin(seed + salt) * 43758.5453;
+        return value - Math.floor(value);
+      };
+      const x = side * (1.02 + t * (boosting ? 0.75 : sample(1) * 2.45)) + (sample(2) - 0.5) * t * 0.52;
+      const z = -1.04 - t * (boosting ? 6.5 : 0.9 + sample(3) * 3.7);
+      const y = 0.15 + Math.sin(t * Math.PI) * (boosting ? 0.85 : 0.32 + sample(4) * 1.65);
+      const size = 0.03 + (1 - t) * (boosting ? 0.22 : 0.12 + sample(5) * 0.22);
+      const tint = rainbow ? rainbowColors[(i + Math.floor(car.effectTime * 15)) % rainbowColors.length] : color;
       if (!boosting) {
-        queueFace({ color: i % 3 === 0 ? '#fffef6' : tint, opacity: 0.95 - t * 0.48,
-          points: [world, atTire(x + side * 0.30, y + 0.17, z - size * 7),
-            atTire(x - side * 0.17, 0.045, z - size * 3.4)] });
+        const shape = sparkShapes[Math.floor(sample(6) * sparkShapes.length)];
+        const spin = sample(7) * tau + t * 2;
+        const c = Math.cos(spin), s = Math.sin(spin);
+        const vertices = shape.vertices.map(([a, b, d]) => atTire(x + size * (a * c + d * s),
+          Math.max(0.035, y + size * b), z + size * (d * c - a * s)));
+        const opacity = Math.min(1, (1 - t) * 2.6);
+        for (const [face, corners] of shape.faces.entries()) {
+          queueFace({ points: corners.map(index => vertices[index]), opacity,
+            color: face % 3 ? tint : stage?.shade ?? '#ed8820' });
+        }
         continue;
       }
-      const [px, py, pz] = cameraSpace(world);
+      const [px, py, pz] = cameraSpace(atTire(x, y, z));
       const spread = boosting ? size * 1.55 : size;
       const points = [[px - spread, py, pz], [px, py + size, pz], [px + spread, py, pz], [px, py - size, pz]];
       if (track.elevated) {
@@ -1397,6 +1608,23 @@ ellipsoid(shellMesh, point => point, [0, 0.44, 0], [0.78, 0.19, 0.68],
 ellipsoid(shellMesh, point => point, [0, 0.6, 0], [0.71, 0.48, 0.61],
   ['#226442', '#2ca849', '#77e45b', '#b6ff93']);
 const itemMeshes = { green: shellMesh };
+itemMeshes.ghost = [];
+ellipsoid(itemMeshes.ghost, point => point, [0, 0.57, 0], [0.41, 0.64, 0.40], ['#b8bddc', '#eaf2ff'], 4, 7);
+for (const x of [-0.14, 0.14]) {
+  ellipsoid(itemMeshes.ghost, point => point, [x, 0.58, 0.36], [0.08, 0.13, 0.08], ['#34354e'], 3, 6);
+}
+const starOutline = Array.from({ length: 10 }, (_, i) => {
+  const r = i % 2 ? 0.32 : 0.72;
+  return [r * Math.sin(i * tau / 10), 0.68 + r * Math.cos(i * tau / 10)];
+});
+itemMeshes.star = starOutline.flatMap(([x, y], i) => {
+  const [nextX, nextY] = starOutline[(i + 1) % starOutline.length];
+  return [-1, 1].map(side => ({ color: i % 2 ? '#ffac42' : '#fff080',
+    points: [[0, 0.68, side * 0.19], [x, y, 0], [nextX, nextY, 0]] }));
+});
+itemMeshes.mushroom = [];
+ellipsoid(itemMeshes.mushroom, point => point, [0, 0.33, 0], [0.29, 0.32, 0.29], ['#d9a975', '#fff0c7'], 3, 7);
+ellipsoid(itemMeshes.mushroom, point => point, [0, 0.70, 0], [0.61, 0.37, 0.58], ['#a02f43', '#ed4f56', '#ff8481'], 3, 8);
 for (const [type, shades] of [
   ['red', ['#6d1930', '#d62b46', '#ff6b72', '#ffb49f']],
   ['blue', ['#1b387a', '#325cd7', '#6e9cff', '#d4eeff']],
@@ -1515,6 +1743,24 @@ function gridCamera(car) {
     fov: chase.fieldOfView - Math.sin(t * Math.PI) * 9 };
 }
 
+function finishCamera(car) {
+  const age = Math.max(0, elapsed - raceStart - car.finishedAt);
+  const shots = [[0, 6.4, 3.4], [-1.24, 9.5, 3.1], [-2.32, 12.5, 5.6], [1.12, 10.5, 6.6]];
+  const index = reduceMotion.matches ? 1 : age / 3.25;
+  const current = shots[Math.floor(index) % shots.length];
+  const next = shots[(Math.floor(index) + 1) % shots.length];
+  const blend = smooth(index % 1);
+  const turn = next[0] - current[0];
+  const bearing = car.camera.yaw + current[0] + Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
+  const distance = current[1] + (next[1] - current[1]) * blend;
+  const lift = current[2] + (next[2] - current[2]) * blend;
+  const [targetX, targetY, targetZ] = track.surfacePoint(car.x, car.z, 0.65, car.roadRoute);
+  const x = targetX - Math.sin(bearing) * distance;
+  const z = targetZ - Math.cos(bearing) * distance;
+  const height = Math.max(targetY + lift, track.surfacePoint(x, z, 1.15, car.roadRoute)[1]);
+  return { x, z, height, yaw: bearing, pitch: Math.atan2(height - targetY, distance), fov: 54 };
+}
+
 function blurBoost(canvas, car, pixels) {
   if (!car || reduceMotion.matches || car.speed < 18 ||
       !(car.boostTime > 0 || car.powerTime > 0)) return;
@@ -1592,23 +1838,29 @@ function draw(car, shot, externalView, renderTrack = track, renderScene = scene)
   if (horizon < height) ctx.fillRect(0, horizon, width, height - horizon);
   const location = [0, 0, 0];
   projected.length = 0;
-  if (track.elevated && !depthInitialized) {
+  if (!depthInitialized) {
     depthInitialized = true;
     try { depthLayer = createDepthLayer(); } catch { depthLayer = null; }
   }
-  if (track.elevated) visitVisibleFaces(scene.terrain, queueFace);
-  else paint(scene.terrain);
-  if (track.elevated) visitVisibleFaces(scene.road, queueFace);
-  else paint(scene.road, true);
+  const gpu = depthLayer?.available();
+  const staticScene = gpu && !track.elevated ? scene : undefined;
+  if (track.elevated) {
+    visitVisibleFaces(scene.terrain, queueFace);
+    visitVisibleFaces(scene.road, queueFace);
+  } else if (!staticScene) {
+    paint(scene.terrain);
+    paint(scene.road, true);
+  }
   const faces = [...scene.gantry];
   if (car && !car.flight && !track.elevated) {
     const surface = track.profile(car.z, car.x);
     const shadow = Array.from({ length: 14 }, (_, i) => {
       const angle = i * tau / 14;
-      return cameraSpace(surfaceOffset(car.x, surface, Math.cos(angle) * 1.45 * kartScale, 0.025,
-        Math.sin(angle) * 1.65 * kartScale));
+      return surfaceOffset(car.x, surface, Math.cos(angle) * 1.45 * kartScale, 0.065,
+        Math.sin(angle) * 1.65 * kartScale);
     });
-    polygon(shadow, '#17282d66');
+    if (gpu) queueFace({ points: shadow, color: '#17282d', opacity: 0.4 });
+    else polygon(shadow.map(point => cameraSpace(point)), '#17282d66');
   }
   if (target) {
     for (const rival of cars) {
@@ -1685,9 +1937,13 @@ function draw(car, shot, externalView, renderTrack = track, renderScene = scene)
     if (z > -4 && z < prop.range && Math.abs(x) < z * frustumSide + prop.pad) faces.push(...prop.mesh);
   }
   for (const face of faces) queueFace(face);
-  if (track.elevated && depthLayer?.draw(projected, width, height, focal, ctx, pixels)) {
+  if (gpu && depthLayer.draw(projected, width, height, focal, ctx, pixels, staticScene, view)) {
     if (!shot) blurBoost(canvas, car, pixels);
     return;
+  }
+  if (staticScene) {
+    paint(scene.terrain);
+    paint(scene.road, true);
   }
   for (const face of projected) {
     let depth = 0;
@@ -1709,8 +1965,10 @@ function setText(element, text) {
 }
 
 function itemIcon(item) {
+  if (item.icon === 'eight') return '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M40 12c15 7 7 19-7 22-12 2-21 12-15 20 7 10 30 4 32-8 2-11-14-12-24-18-14-9 0-24 14-16Z" fill="none" stroke="#72dcff" stroke-width="8" stroke-linecap="round"/></svg>';
   if (item === itemInfo.blast) return boomBoxIcon;
   if (item.icon === 'coin') return coinIcon;
+  if (item.icon === 'mushroom' || item === itemInfo.mushroom) return mushroomIcon;
   if (item.icon === 'shock') return shockIcon;
   if (item.icon === 'shell') return shellIcon;
   if (item.icon === 'ghost') return squidIcon;
@@ -1720,7 +1978,10 @@ function itemIcon(item) {
 }
 
 function rouletteFrame(roulette) {
-  return Math.floor(Math.max(0, elapsed - raceStart - roulette.start) * 12);
+  const time = Math.max(0, elapsed - raceStart - roulette.start);
+  const steady = Math.max(0, roulette.end - roulette.start - 0.58);
+  const slowing = Math.max(0, Math.min(0.58, time - steady));
+  return Math.floor(Math.min(time, steady) * 23 + slowing * (23 - 17 * slowing / 1.16));
 }
 
 function hud() {
@@ -1850,7 +2111,7 @@ function raceAudio() {
     const rolling = car.inventoryItems.find(slot => slot.roulette)?.roulette;
     const roll = rolling ? Math.floor(rouletteFrame(rolling) / 2) : -1;
     if (car.itemBoxCount > (previous.boxes ?? 0)) cues.add('box');
-    if (roll > 0 && roll !== previous.roll) cues.add('roll');
+    if (roll >= 0 && roll !== previous.roll) cues.add('roll');
     if (car.itemReadyCount > (previous.ready ?? 0)) cues.add('ready');
     if (car.coinTossAt > (previous.coinTossAt ?? -Infinity)) cues.add('coin-toss');
     else if (car.itemUseCount > (previous.uses ?? 0)) cues.add('use');
@@ -1898,7 +2159,7 @@ function raceAudio() {
 
 function finishRace() {
   if (showResultsAt === Infinity && cars.every(car => car.finishedAt !== null)) {
-    showResultsAt = elapsed + 2.25;
+    showResultsAt = elapsed + 3.4;
     audio.cue('fanfare');
   }
   if (elapsed >= showResultsAt && !hostRequest) {
@@ -1977,7 +2238,9 @@ function frame(now) {
       draw(null, courseShot(shot, phase), introView);
     } else {
       const movingIn = elapsed < countdownStart && !reduceMotion.matches;
-      for (const car of cars) if (car.canvas) draw(car, movingIn ? gridCamera(car) : undefined);
+      for (const car of cars) if (car.canvas) {
+        draw(car, car.finishedAt !== null ? finishCamera(car) : movingIn ? gridCamera(car) : undefined);
+      }
     }
     hud();
     for (const car of cars) {

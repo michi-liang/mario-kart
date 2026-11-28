@@ -175,12 +175,13 @@ export function createRaceAudio() {
     const at = context.currentTime;
     switch (name) {
       case 'count':
-        tone(at, 520, 0.17, 0.35, 'square');
-        tone(at + 0.014, 780, 0.105, 0.12, 'triangle');
+        tone(at, 587, 0.16, 0.32, 'triangle');
+        tone(at, 1174, 0.07, 0.12, 'sine');
         break;
       case 'go':
-        tone(at, 880, 0.38, 0.33, 'square', 1046);
-        tone(at + 0.055, 1320, 0.27, 0.18, 'triangle', 1568);
+        tone(at, 932, 0.40, 0.32, 'triangle');
+        tone(at + 0.016, 1397, 0.28, 0.18, 'sine');
+        tone(at + 0.035, 1865, 0.19, 0.10, 'sine');
         break;
       case 'chomp': tone(at, 210, 0.15, 0.20, 'square', 80); break;
       case 'ink': tone(at, 160, 0.23, 0.22, 'sine', 60); break;
@@ -188,7 +189,10 @@ export function createRaceAudio() {
         tone(at, 290, 0.10, 0.29, 'triangle', 170);
         tone(at + 0.03, 620, 0.19, 0.28, 'sine', 1240);
         break;
-      case 'roll': tone(at, 1060, 0.06, 0.19, 'triangle', 710); break;
+      case 'roll':
+        tone(at, 1450, 0.058, 0.21, 'triangle', 920);
+        tone(at + 0.012, 1900, 0.04, 0.07, 'sine', 1540);
+        break;
       case 'coin':
         tone(at, 1090, 0.10, 0.22, 'triangle', 1430);
         tone(at + 0.055, 1860, 0.14, 0.18, 'sine');
@@ -219,7 +223,7 @@ export function createRaceAudio() {
         }
         break;
       case 'ready':
-        [660, 880, 1100].forEach((note, i) => tone(at + i * 0.05, note, 0.14, 0.17));
+        [784, 1046, 1568].forEach((note, i) => tone(at + i * 0.043, note, 0.16 + i * 0.05, 0.2));
         break;
       case 'use': tone(at, 340, 0.19, 0.18, 'triangle', 1150); break;
       case 'trick': tone(at, 380, 0.25, 0.16, 'sine', 1420); break;

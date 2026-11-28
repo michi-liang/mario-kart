@@ -25,12 +25,12 @@ const hash = n => {
   return value - Math.floor(value);
 };
 
-function roadStrip(road, track, a, b, left, right, color) {
-  road.push({ color, points: [track.coursePoint(a, left), track.coursePoint(a, right),
-    track.coursePoint(b, right), track.coursePoint(b, left)] });
+function roadStrip(road, track, a, b, left, right, color, height = 0) {
+  road.push({ color, points: [track.coursePoint(a, left, height), track.coursePoint(a, right, height),
+    track.coursePoint(b, right, height), track.coursePoint(b, left, height)] });
 }
 
-function finishTiles(road, track, dark, light) {
+function finishTiles(road, track, dark, light, height = 0) {
   const { coursePoint, finish } = track;
   for (let row = 0; row < 2; row++) {
     for (let column = 0; column < 16; column++) {
@@ -39,8 +39,8 @@ function finishTiles(road, track, dark, light) {
       const left = 0.65 - halfRoad + column * tileWidth;
       const right = left + tileWidth;
       const points = [left, right, right, left].map((offset, i) => {
-        const from = coursePoint(finish - 1, offset);
-        const to = coursePoint(finish, offset);
+        const from = coursePoint(finish - 1, offset, height);
+        const to = coursePoint(finish, offset, height);
         const t = a - finish + 1 - (i >= 2 ? 0.31 : 0);
         return from.map((value, axis) => value + (to[axis] - value) * t);
       });
@@ -121,6 +121,7 @@ function neonScene(track) {
           point(i + 1, right, lift), point(i + 1, left, lift)] });
       };
       const pad = padLocations.some(index => Math.abs(i - index) < 3);
+      const hover = track.hoverAt(route, i, route.samples[i - route.start][0]) >= 0.35;
       const rolling = route.roll && i >= route.roll[0] && i <= route.roll[1];
       const deckColor = ramp(i) > 0 ? '#512953' : i % 10 < 5 ? '#222849' : '#252c4d';
       if (rolling || route.section === 3) {
@@ -142,8 +143,11 @@ function neonScene(track) {
         const edge = side * width;
         const rail = side === -1 ? 'highRail' : 'lowRail';
         if (route.deck && !(route.deck[i - route.start][rail] && route.deck[i + 1 - route.start][rail])) continue;
-        strip(Math.min(edge, edge - side * 0.55), Math.max(edge, edge - side * 0.55), route.color, 0.04);
-        road.push({ color: i % 7 < 5 ? '#35456d' : route.color,
+        const stripe = (inner, outer, color) => strip(Math.min(edge - side * inner, edge - side * outer),
+          Math.max(edge - side * inner, edge - side * outer), color, 0.045);
+        stripe(hover ? 0.94 : 0.55, 0, hover ? '#1ba8ff' : route.color);
+        if (hover) stripe(1.48, 1.24, '#9af7ff');
+        road.push({ color: hover ? (i % 7 < 5 ? '#2367be' : '#74e8ff') : i % 7 < 5 ? '#35456d' : route.color,
           points: [point(i, edge, 0), point(i + 1, edge, 0), point(i + 1, edge, 0.72), point(i, edge, 0.72)] });
       }
       const forkDistance = i - route.start;
@@ -404,7 +408,7 @@ function summitScene(track) {
     if (Math.abs((logicalZ + nextZ) / 2 - centerZ) < halfSpan &&
         Math.max(logicalX, nextX) > launch && Math.min(logicalX, nextX) < landing) continue;
     const { hover, y } = track.profile(logicalZ, logicalX);
-    const lit = hover > 0.35;
+    const lit = hover > 0.25;
     const bridge = crossings.some(crossing => Math.abs(i - crossing.index) <= 8);
     const ramp = Math.abs(logicalZ - centerZ) < halfSpan && logicalX > launch - 14 && logicalX < launch;
     const add = (a, b, c, d, color, lift = 0) => {
@@ -514,13 +518,13 @@ function coastScene(track) {
 
   const road = [];
   for (let i = 0; i < centerline.length; i++) {
-    roadStrip(road, track, i, i + 1, -halfRoad - 0.7, halfRoad + 0.7, '#b9cd81');
-    roadStrip(road, track, i, i + 1, -halfRoad, halfRoad, '#556071');
+    roadStrip(road, track, i, i + 1, -halfRoad - 0.7, halfRoad + 0.7, '#b9cd81', 0.011);
+    roadStrip(road, track, i, i + 1, -halfRoad, halfRoad, '#556071', 0.026);
     const edge = i % 2 ? '#fff0d5' : '#e06a56';
-    roadStrip(road, track, i, i + 1, -halfRoad, -halfRoad + 0.57, edge);
-    roadStrip(road, track, i, i + 1, halfRoad - 0.57, halfRoad, edge);
+    roadStrip(road, track, i, i + 1, -halfRoad, -halfRoad + 0.57, edge, 0.043);
+    roadStrip(road, track, i, i + 1, halfRoad - 0.57, halfRoad, edge, 0.043);
   }
-  finishTiles(road, track, '#24354b', '#fff0d5');
+  finishTiles(road, track, '#24354b', '#fff0d5', 0.057);
 
   const trees = [];
   for (let i = 0; i < 200; i++) {
@@ -719,14 +723,14 @@ function stadiumScene(track) {
 
   const road = [];
   for (let i = 0; i < centerline.length; i++) {
-    roadStrip(road, track, i, i + 1, -halfRoad - 0.7, halfRoad + 0.7, '#9aa1a8');
-    roadStrip(road, track, i, i + 1, -halfRoad, halfRoad, i % 6 < 3 ? '#3d4248' : '#41464c');
+    roadStrip(road, track, i, i + 1, -halfRoad - 0.7, halfRoad + 0.7, '#9aa1a8', 0.011);
+    roadStrip(road, track, i, i + 1, -halfRoad, halfRoad, i % 6 < 3 ? '#3d4248' : '#41464c', 0.026);
     const kerb = i % 2 ? '#f4efe6' : '#d8453d';
-    roadStrip(road, track, i, i + 1, -halfRoad, -halfRoad + 0.57, kerb);
-    roadStrip(road, track, i, i + 1, halfRoad - 0.57, halfRoad, kerb);
-    if (i % 4 < 2) roadStrip(road, track, i, i + 1, -0.12, 0.12, '#e9e6dc');
+    roadStrip(road, track, i, i + 1, -halfRoad, -halfRoad + 0.57, kerb, 0.043);
+    roadStrip(road, track, i, i + 1, halfRoad - 0.57, halfRoad, kerb, 0.043);
+    if (i % 4 < 2) roadStrip(road, track, i, i + 1, -0.12, 0.12, '#e9e6dc', 0.043);
   }
-  finishTiles(road, track, '#15191e', '#f6f4ee');
+  finishTiles(road, track, '#15191e', '#f6f4ee', 0.057);
 
   const gantry = [];
   {

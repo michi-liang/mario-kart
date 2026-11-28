@@ -36,6 +36,8 @@ let lastEvent;
 const assets = new Map([
   ['/style.css', ['text/css', 'style.css']],
   ['/drive.js', ['text/javascript', 'drive.js']],
+  ['/kart-model.js', ['text/javascript', 'kart-model.js']],
+  ['/kart-parts.js', ['text/javascript', 'kart-parts.js']],
   ['/track.js', ['text/javascript', 'track.js']],
   ['/neon.js', ['text/javascript', 'neon.js']],
   ['/scenery.js', ['text/javascript', 'scenery.js']],
@@ -49,8 +51,7 @@ const assets = new Map([
   ['/controller.js', ['text/javascript', 'controller.js']],
   ['/', ['text/html', 'index.html']],
   ['/p', ['text/html', 'controller.html']],
-].map(([path, [type, filename]]) =>
-  [path, [type, readFileSync(new URL(`./public/${filename}`, import.meta.url))]]));
+]);
 
 function send(res, status, type, body) {
   res.writeHead(status, {
@@ -62,7 +63,14 @@ function send(res, status, type, body) {
   res.end(body);
 }
 function asset(res, path) {
-  send(res, 200, ...assets.get(path));
+  const [type, filename] = assets.get(path);
+  try {
+    const data = readFileSync(new URL(filename, new URL('./public/', import.meta.url)));
+    send(res, 200, type, data);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    send(res, 404, 'text/plain', 'Asset not found.');
+  }
 }
 function publish() {
   if (!clients.size) return;
@@ -105,7 +113,7 @@ const display = createServer((req, res) => {
 });
 function controller(req, res) {
   const url = new URL('http://localhost' + (req.url.startsWith('/') ? req.url : '/'));
-  if (req.method === 'GET' && ['/style.css', '/controller.js', '/roster.js'].includes(url.pathname)) {
+  if (req.method === 'GET' && ['/style.css', '/controller.js', '/roster.js', '/kart-parts.js'].includes(url.pathname)) {
     return asset(res, url.pathname);
   }
   if (url.searchParams.get('k') !== token) return send(res, 404, 'text/plain', 'Invalid pairing link');

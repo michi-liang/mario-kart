@@ -146,11 +146,12 @@ export function advanceGlider(track, car, previousX, dt, pitch = 0, trickTap = f
     if (open) {
       // Diving builds speed. Pulling up uses that speed for lift, so a kart
       // can climb out of a dive but cannot keep climbing at low airspeed.
-      const glideSpeed = 27 - flight.pitch * 10;
-      const speedResponse = flight.pitch > 0 ? 0.85 : 1.25;
+      const dive = Math.max(0, -flight.pitch);
+      const glideSpeed = (27 + 16 * dive - 10 * Math.max(0, flight.pitch)) * (car.stats?.glide ?? 1);
+      const speedResponse = flight.pitch > 0 ? 0.85 : 1.55;
       car.speed += (glideSpeed - car.speed) * (1 - Math.exp(-speedResponse * dt));
-      const pitchAuthority = flight.pitch < 0 ? 8 : Math.max(0, car.speed - 15) * 1.35;
-      const verticalSpeed = -jump.sinkRate + flight.pitch * pitchAuthority;
+      const lift = Math.max(0, flight.pitch) * Math.max(0, car.speed - 15) * 1.35;
+      const verticalSpeed = -jump.sinkRate / (car.stats?.lift ?? 1) - 10 * dive - 12 * dive * dive + lift;
       flight.rise += (verticalSpeed - flight.rise) * (1 - Math.exp(-3 * dt));
     } else {
       flight.rise -= 14 * dt;
@@ -358,11 +359,13 @@ export function resolveKartCollisions(track, cars) {
         contact = true;
         const nx = gap ? dx / gap : 1;
         const nz = gap ? dz / gap : 0;
-        const push = (kartDiameter - gap) / 2;
-        a.x -= nx * push;
-        a.z -= nz * push;
-        b.x += nx * push;
-        b.z += nz * push;
+        const weightA = a.stats?.weight ?? 1, weightB = b.stats?.weight ?? 1;
+        const shareA = weightB / (weightA + weightB), shareB = 1 - shareA;
+        const push = kartDiameter - gap;
+        a.x -= nx * push * shareA;
+        a.z -= nz * push * shareA;
+        b.x += nx * push * shareB;
+        b.z += nz * push * shareB;
         // A pinned kart can't take its share of the separation. Move the
         // other kart by that amount instead of repeatedly pressing both into the rail.
         const axBeforeWall = a.x, azBeforeWall = a.z, bxBeforeWall = b.x, bzBeforeWall = b.z;
@@ -410,8 +413,8 @@ export function resolveKartCollisions(track, cars) {
           passer.passCooldown = other.passCooldown = 0.32;
         }
         const impulse = Math.min(1.15, approach * (1 + kartRestitution) / 2);
-        pushKart(a, -nx * impulse, -nz * impulse);
-        pushKart(b, nx * impulse, nz * impulse);
+        pushKart(a, -nx * impulse * 2 * shareA, -nz * impulse * 2 * shareA);
+        pushKart(b, nx * impulse * 2 * shareB, nz * impulse * 2 * shareB);
       }
     }
     if (!contact) break;

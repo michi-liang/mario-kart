@@ -1,5 +1,5 @@
 import { halfRoad, wallOffset } from './track.js';
-import { roadTopSpeed } from './race.js';
+import { kartScale, roadTopSpeed } from './race.js';
 
 export const mushroomColor = '#f46565';
 export const goldenMushroomColor = '#ffce55';
@@ -33,35 +33,72 @@ export const itemInfo = {
   tripleGreen: { label: 'Triple green shells', color: '#83f879', icon: 'shell', uses: 3, projectile: 'green' },
   tripleRed: { label: 'Triple red shells', color: '#ff777a', icon: 'shell', uses: 3, projectile: 'red' },
   shock: { label: 'Lightning', color: '#ebdcff', icon: 'shock', uses: 1 },
+  tripleMushroom: { label: 'Triple mushrooms', color: mushroomColor, icon: 'mushroom', uses: 3, projectile: 'mushroom' },
+  eight: { label: 'Crazy Eight', color: '#68d2ff', icon: 'eight', uses: 8 },
 };
 
-// Interpolate between four points on the grid so each place has its own odds.
-const rankWeights = [
-  [18, 21, 10, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 3, 34, 2, 2, 0, 0],
-  [5, 8, 15, 12, 4, 3, 3, 6, 4, 3, 1, 2, 4, 7, 4, 6, 7, 6, 0],
-  [1, 2, 7, 1, 4, 9, 5, 6, 3, 9, 9, 9, 7, 10, 0, 2, 4, 7, 5],
-  [0, 0, 1, 0, 1, 13, 0, 1, 0, 13, 20, 16, 9, 11, 0, 0, 0, 3, 12],
+// Grand Prix player weights supplied by the user. Each row ends at its
+// distance threshold, converted from chart units to track meters (50:1).
+// The final two chart rows have identical weights.
+const distanceWeights = [
+  [8, { banana: 65, green: 50, red: 5, mushroom: 5, blast: 5, coin: 70 }],
+  [20, { banana: 20, green: 25, red: 50, mushroom: 20, bomb: 10, fire: 10, plant: 10,
+    blast: 5, boomerang: 5, coin: 15, tripleBanana: 15, tripleGreen: 10, tripleRed: 5 }],
+  [40, { banana: 10, green: 20, red: 30, mushroom: 25, bomb: 15, tripleMushroom: 15, fire: 10, plant: 15,
+    blast: 5, boomerang: 10, coin: 5, tripleBanana: 10, tripleGreen: 10, tripleRed: 15, eight: 5 }],
+  [66, { green: 15, red: 20, mushroom: 50, bomb: 5, ghost: 5, tripleMushroom: 60, fire: 5, plant: 5,
+    boomerang: 10, tripleGreen: 10, tripleRed: 10, eight: 5 }],
+  [110, { red: 10, mushroom: 30, ghost: 5, blue: 5, tripleMushroom: 85, star: 25, bullet: 10, gold: 25, eight: 5 }],
+  [160, { mushroom: 10, blue: 5, tripleMushroom: 65, star: 40, bullet: 30, shock: 5, gold: 40, eight: 5 }],
+  [260, { blue: 5, tripleMushroom: 35, star: 35, bullet: 60, shock: 10, gold: 55 }],
+  [520, { tripleMushroom: 10, star: 30, bullet: 85, shock: 15, gold: 60 }],
+  [Infinity, { tripleMushroom: 30, star: 40, bullet: 70, gold: 60 }],
 ];
-const rankBreaks = [0, 3 / 11, 6 / 11, 1];
+const weakItems = { coin: 70, banana: 15, green: 15 };
+const orbitPacks = new Set(['tripleBanana', 'tripleGreen', 'tripleRed', 'eight']);
+export const eightItems = ['coin', 'banana', 'green', 'red', 'bomb', 'ghost', 'mushroom', 'star'];
+const repeatable = new Set(['banana', 'green', 'red', 'mushroom', 'bomb']);
 const itemTypes = Object.keys(itemInfo);
-const soloWeights = itemTypes.map((_, index) => rankWeights.reduce((sum, row) => sum + row[index], 0));
 const rollSeconds = 190 / 60;
 const wallClearance = wallOffset - 0.65;
 const heldShields = new Set(['red', 'green', 'banana']);
+const rareItemRules = {
+  bomb: { opensAt: 20 },
+  fire: { opensAt: 20 },
+  boomerang: { opensAt: 20 },
+  plant: { opensAt: 20 },
+  tripleRed: { opensAt: 20 },
+  gold: { opensAt: 30 },
+  shock: { opensAt: 30, cooldown: 30, limit: 1 },
+  blue: { opensAt: 30, cooldown: 30, limit: 1 },
+  ghost: { opensAt: 30, cooldown: 30, limit: 1 },
+  eight: { opensAt: 30, cooldown: 30, limit: 1 },
+  bullet: { opensAt: 30, limit: 3 },
+};
 
-export function rollItem(place, fieldSize, random = Math.random) {
-  const rank = (place - 1) / Math.max(1, fieldSize - 1);
-  const upper = rankBreaks.findIndex((limit, index) => index > 0 && rank <= limit);
-  const lower = upper - 1;
-  const blend = (rank - rankBreaks[lower]) / (rankBreaks[upper] - rankBreaks[lower]);
-  const weights = fieldSize < 2 ? soloWeights :
-    rankWeights[lower].map((weight, i) => weight + (rankWeights[upper][i] - weight) * blend);
-  let ticket = random() * weights.reduce((sum, weight) => sum + weight, 0);
-  for (const [index, weight] of weights.entries()) {
-    if (ticket < weight) return itemTypes[index];
-    ticket -= weight;
+export function itemOdds(place, fieldSize, { gap, held, unavailable, weak = false } = {}) {
+  const rank = Math.round(11 * (place - 1) / Math.max(1, fieldSize - 1)) + 1;
+  const distance = Math.max(0, gap ?? (rank - 1) * 14);
+  const weights = fieldSize < 2 ? Object.fromEntries(itemTypes.map(type => [type, 1])) :
+    weak ? weakItems : distanceWeights.find(([limit]) => distance < limit || limit === Infinity)[1];
+  const eligible = Object.entries(weights).filter(([type]) => {
+    if (unavailable?.has(type) || (held === type && !repeatable.has(type)) ||
+        (orbitPacks.has(held) && orbitPacks.has(type)) || (held === 'gold' && type === 'mushroom')) return false;
+    return !((held === 'eight' && type === 'ghost') || (held === 'ghost' && type === 'eight'));
+  });
+  if (!eligible.length) return { [held === 'mushroom' ? 'coin' : 'mushroom']: 1 };
+  const total = eligible.reduce((sum, [, weight]) => sum + weight, 0);
+  return Object.fromEntries(eligible.map(([type, weight]) => [type, weight / total]));
+}
+
+export function rollItem(place, fieldSize, random = Math.random, context) {
+  const odds = Object.entries(itemOdds(place, fieldSize, context));
+  let ticket = random();
+  for (const [type, chance] of odds) {
+    if (ticket < chance) return type;
+    ticket -= chance;
   }
-  return 'mushroom';
+  return odds.at(-1)[0];
 }
 
 export function incomingThreat(car, objects) {
@@ -94,12 +131,12 @@ export function incomingThreat(car, objects) {
 }
 
 function spinOut(car, type, duration = bananaSpinTime) {
-  if (car.spinTime > 0 || car.finishedAt !== null || car.powerTime > 0) return;
+  if (car.spinTime > 0 || car.finishedAt !== null || car.powerTime > 0) return false;
   const held = car.inventoryItems[0];
   if ((type === 'red' || type === 'green') && held && !held.roulette &&
       heldShields.has(itemInfo[held.type].projectile ?? held.type)) {
     if (--held.uses === 0) car.inventoryItems.shift();
-    return;
+    return false;
   }
   const { label, color } = itemInfo[type];
   car.spinTime = duration;
@@ -110,6 +147,12 @@ function spinOut(car, type, duration = bananaSpinTime) {
   car.spinLabel = label.toUpperCase();
   car.spinColor = color;
   car.coinSpill = { x: car.x, z: car.z, yaw: car.yaw, route: car.roadRoute };
+  return true;
+}
+
+export function orbitOffset(car, index, count) {
+  const angle = car.effectTime * 2.4 + index * Math.PI * 2 / count;
+  return [Math.cos(angle) * 2.8, Math.sin(angle) * 3.1];
 }
 
 function collectCoins(car, count) {
@@ -224,6 +267,8 @@ function aim(item, x, z, rate, dt) {
 
 export function createTrackItems(track, random = Math.random) {
   let nextId = 0;
+  const lastUse = new Map();
+  const rowVisits = new WeakMap();
   const rows = track.itemRows.flatMap((fraction, rowIndex) => {
     const index = track.oneWay ? Math.round(track.finish * fraction) :
       track.finish + Math.round(track.count * fraction);
@@ -234,7 +279,7 @@ export function createTrackItems(track, random = Math.random) {
         const double = column % 2 === rowIndex % 2 && column !== 2;
         return { id: nextId++, type: 'box', x, z, route, index, double, availableAt: 0 };
       });
-      return { id: rowIndex, x: boxes[2].x, z: boxes[2].z, boxes };
+      return { x: boxes[2].x, z: boxes[2].z, boxes };
     });
   });
   let objects = [];
@@ -243,6 +288,28 @@ export function createTrackItems(track, random = Math.random) {
   let droppedCoins = [];
   const coinCells = new Map();
   const coinCell = (x, z) => Math.floor(x / 12) + ',' + Math.floor(z / 12);
+
+  function unavailableItems(now, positions) {
+    const blocked = new Set();
+    // Solo practice keeps the full item pool available.
+    if (positions.length < 2) return blocked;
+    const counts = new Map();
+    const count = type => counts.set(type, (counts.get(type) ?? 0) + 1);
+    for (const car of positions) {
+      if (car.finishedAt !== null) continue;
+      // Count both inventory slots, including results already reserved by roulette.
+      for (const slot of car.inventoryItems) if (rareItemRules[slot.type]) count(slot.type);
+      if (car.inventoryItems.some(slot => slot.remaining?.includes('ghost'))) count('ghost');
+      if (car.power === 'bullet' && car.powerTime > 0) count('bullet');
+    }
+    for (const item of objects) if (item.type === 'blue') count('blue');
+    for (const [type, rule] of Object.entries(rareItemRules)) {
+      if (now < rule.opensAt || now - (lastUse.get(type) ?? -Infinity) < (rule.cooldown ?? 0) ||
+          (counts.get(type) ?? 0) >= (rule.limit ?? Infinity)) blocked.add(type);
+    }
+    return blocked;
+  }
+
   function spillCoins(car, now) {
     const { x, z, yaw, route } = car.coinSpill;
     car.coinSpill = null;
@@ -314,13 +381,29 @@ export function createTrackItems(track, random = Math.random) {
     const slot = car.inventoryItems[0];
     if (!slot || car.powerTime > 0) return;
     if (slot.roulette) {
-      for (const { roulette } of car.inventoryItems) {
-        if (roulette && now - roulette.start >= 1) roulette.end = now;
+      if (now - slot.roulette.start >= 1) {
+        slot.roulette.end = now;
+        const reserve = car.inventoryItems[1]?.roulette;
+        if (reserve) reserve.end = Math.min(reserve.end, now + 0.26);
       }
       return;
     }
-    const type = itemInfo[slot.type].projectile ?? slot.type;
     if (now < car.nextItemUse || car.boomerangOut) return;
+    let type = itemInfo[slot.type].projectile ?? slot.type;
+    if (type === 'eight') {
+      let front = -Infinity;
+      let chosen = 0;
+      for (const [index, item] of slot.remaining.entries()) {
+        if (!item) continue;
+        const [, ahead] = orbitOffset(car, index, eightItems.length);
+        if (ahead <= front) continue;
+        front = ahead;
+        chosen = index;
+      }
+      type = slot.remaining[chosen];
+      slot.remaining[chosen] = null;
+      if (slot.uses === 1) lastUse.set('eight', now);
+    }
     if (type === 'gold') {
       if (!car.goldUntil) car.goldUntil = now + goldenMushroomSeconds;
       if (now >= car.goldUntil) return;
@@ -331,6 +414,7 @@ export function createTrackItems(track, random = Math.random) {
     }
     slot.uses--;
     if (!slot.uses) car.inventoryItems.shift();
+    if (rareItemRules[type]?.cooldown) lastUse.set(type, now);
     car.itemUseCount++;
     car.nextItemUse = now + 0.22;
     if (type === 'coin') {
@@ -524,6 +608,26 @@ export function createTrackItems(track, random = Math.random) {
         (item.type !== 'banana' || item.landAt > now || updateObject(item, now, positions, dt, bananas, removed)));
     }
     for (const [index, car] of positions.entries()) {
+      const pack = car.inventoryItems[0];
+      if (pack && !pack.roulette && heldShields.has(itemInfo[pack.type].projectile) &&
+          car.finishedAt === null && !car.flight && !car.jumpTime && car.spinTime <= 0) {
+        const yaw = car.yaw + (car.slip ?? 0);
+        const sin = Math.sin(yaw), cos = Math.cos(yaw);
+        for (const rival of positions) {
+          if (rival === car || rival.flight || rival.jumpTime || rival.spinTime > 0 ||
+              rival.finishedAt !== null || rival.powerTime > 0 ||
+              Math.hypot(rival.x - car.x, rival.z - car.z) > 3.2 ||
+              (rival.roadRoute && car.roadRoute && rival.roadRoute !== car.roadRoute)) continue;
+          for (let i = 0; i < pack.uses; i++) {
+            const [x, z] = orbitOffset(car, i, pack.uses);
+            if (Math.hypot(rival.x - car.x - kartScale * (x * cos + z * sin),
+              rival.z - car.z - kartScale * (z * cos - x * sin)) > 1.15) continue;
+            if (spinOut(rival, pack.type, 0.86) && --pack.uses === 0) car.inventoryItems.shift();
+            break;
+          }
+          if (!pack.uses) break;
+        }
+      }
       if (car.coinPayoutAt > 0 && now >= car.coinPayoutAt) {
         car.coinPayoutAt = 0;
         if (car.finishedAt === null) collectCoins(car, 2);
@@ -580,31 +684,40 @@ export function createTrackItems(track, random = Math.random) {
         car.itemReadyCount++;
         if (seat === 0) car.nextItemUse = Math.max(car.nextItemUse, now + (car.bot ? 0.85 : 0.05));
       }
-      if (car.itemRow && Math.hypot(car.itemRow.x - car.x, car.itemRow.z - car.z) > halfRoad + boxPickupRadius) {
-        car.itemRow = null;
+      if (car.itemBox && Math.hypot(car.itemBox.x - car.x, car.itemBox.z - car.z) > boxPickupRadius) {
+        car.itemBox = null;
       }
-      if (car.inventoryItems.length >= itemCapacity || car.flight || (car.jumpHeight ?? 0) > 2.5 ||
-          car.spinTime > 0 || car.powerTime > 0) continue;
+      if (car.flight || (car.jumpHeight ?? 0) > 2.5) continue;
       for (const row of rows) {
-        if (row.id === car.itemRow?.id) continue;
         if (Math.hypot(row.x - car.x, row.z - car.z) > halfRoad + boxPickupRadius) continue;
         let box;
         let distance = boxPickupRadius;
         for (const candidate of row.boxes) {
-          if (candidate.availableAt > now) continue;
           const gap = Math.hypot(candidate.x - car.x, candidate.z - car.z);
           if (gap >= distance) continue;
           distance = gap;
           box = candidate;
         }
         if (!box) continue;
+        if (box.availableAt > now || box === car.itemBox) break;
         box.availableAt = now + boxRespawnSeconds;
-        car.itemRow = row;
+        car.itemBox = box;
         car.itemBoxCount++;
+        const visits = rowVisits.get(car) ?? new Map();
+        rowVisits.set(car, visits);
+        const weak = car.speed < 2 || car.wrongWayTime > 0 || (visits.get(row) ?? -1) >= car.lap;
+        visits.set(row, Math.max(car.lap, visits.get(row) ?? -1));
         const count = Math.min(itemCapacity - car.inventoryItems.length, box.double ? 2 : 1);
+        const gap = Math.max(0, positions[0].progress - car.progress) * track.step;
         for (let i = 0; i < count; i++) {
-          const type = rollItem(index + 1, positions.length, random);
-          car.inventoryItems.push({ type, uses: itemInfo[type].uses, roulette: { start: now, end: now + rollSeconds } });
+          const type = rollItem(index + 1, positions.length, random, {
+            gap: Number.isFinite(gap) ? gap : undefined, held: car.inventoryItems[0]?.type,
+            unavailable: unavailableItems(now, positions), weak,
+          });
+          const delay = i * 0.26;
+          car.inventoryItems.push({ type, uses: itemInfo[type].uses,
+            ...(type === 'eight' ? { remaining: [...eightItems] } : {}),
+            roulette: { start: now, end: now + rollSeconds + delay } });
         }
         break;
       }

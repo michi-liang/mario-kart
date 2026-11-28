@@ -60,7 +60,8 @@ function sample(anchors) {
 
 const baseHeight = (x, z) =>
   218 + 25 * Math.sin(x / 230) + 16 * Math.cos(z / 195) + 7 * Math.sin((x + z) / 176);
-const rollsBySection = { 0: [0.23, 0.72], 2: [0.32, 0.65], 4: [0.31, 0.70] };
+const rollsBySection = { 0: [0.23, 0.72], 2: [0.32, 0.65] };
+const finalDeckHeight = baseHeight(480 * layoutScale, axisZ);
 const unit = vector => {
   const length = Math.hypot(...vector);
   return vector.map(value => value / length);
@@ -240,6 +241,11 @@ export function buildNeonTrack() {
     const [dx, dz] = roadTangent(road.route, road.index);
     return Math.atan2(dx, dz);
   }
+  function hoverAt(route, index, x) {
+    if (route?.section === 3) return ease((x - twistStart) / 22) * ease((twistEnd - x) / 22);
+    const phase = rollPhase(route, index);
+    return ease(phase / 0.075) * ease((1 - phase) / 0.075);
+  }
   function world(x, z, route, index) {
     const phase = rollPhase(route, index);
     if (phase > 0 && phase < 1) {
@@ -257,6 +263,11 @@ export function buildNeonTrack() {
       return [x + nx * shift,
         centerHeight + (baseHeight(x, z) - centerHeight) * Math.cos(angle) + lateral * Math.sin(angle),
         z + nz * shift];
+    }
+    if (route?.section === 4) {
+      const t = clamp((index - route.start) / 100, 0, 1);
+      const blend = t ** 3 * (10 + t * (6 * t - 15));
+      return [x, baseHeight(x, z) * (1 - blend) + finalDeckHeight * blend, z];
     }
     if (route?.section !== 3 || x <= twistStart || x >= twistEnd) return [x, baseHeight(x, z), z];
     const t = (x - twistStart) / (twistEnd - twistStart);
@@ -277,7 +288,7 @@ export function buildNeonTrack() {
     const [tx, tz] = route ? roadTangent(route, index) : [0, 1];
     const length = Math.hypot(tx, tz);
     let dx = 0, dz = 0;
-    if (phase > 0 && phase < 1) {
+    if ((phase > 0 && phase < 1) || route?.section === 4) {
       const scale = 0.15 / (length * length);
       dx = tx * scale;
       dz = tz * scale;
@@ -294,8 +305,7 @@ export function buildNeonTrack() {
     const across = cross(up, along);
     const rightAxis = along.map((value, i) => (value * tx + across[i] * tz) / length);
     const forward = along.map((value, i) => (value * tz - across[i] * tx) / length);
-    const hover = route?.section === 3 ? ease((x - twistStart) / 22) * ease((twistEnd - x) / 22) :
-      ease(phase / 0.075) * ease((1 - phase) / 0.075);
+    const hover = hoverAt(route, index, x);
     return { point, right: rightAxis, up, forward, y: point[1], z: point[2], sin: forward[1], cos: forward[2], hover };
   }
   const surfacePoint = (x, z, height = 0, route, index) => {
@@ -314,12 +324,13 @@ export function buildNeonTrack() {
     return index >= start + 1 && index < start + 5;
   });
   const spinPillars = routes.flatMap(route => {
-    const stations = route.section === 3 ? [0.27, 0.58, 0.78] : route.roll ? [0.29, 0.46, 0.62] : [0.44, 0.69];
+    const stations = route.section === 3 ? [0.27, 0.58, 0.78] : route.roll ? [0.29, 0.46, 0.62] : [];
     return stations.flatMap((fraction, n) => {
       const index = Math.round(route.start + (route.end - route.start) * fraction);
       if (jumpRows.some(row => Math.abs(index - Math.round(row * finish)) < 18)) return [];
       const offset = n === 1 ? 0 : (n % 2 ? -1 : 1) * 3.1 * (route.lane % 2 ? -1 : 1);
       const [x, , z] = coursePoint(index, offset, 0, route);
+      if (hoverAt(route, index, x) < 0.5) return [];
       const [ax, , az] = coursePoint(index - 1, 0, 0, route);
       const [bx, , bz] = coursePoint(index + 1, 0, 0, route);
       const length = Math.hypot(bx - ax, bz - az);
@@ -331,7 +342,7 @@ export function buildNeonTrack() {
     count: primary.length, step, courseLength: (finish - startIndex) * step, startIndex, finish, bounds,
     itemRows: [0.1, 0.22, 0.38, 0.52, 0.68, 0.81, 0.92],
     boostRows: [0.065, 0.16, 0.24, 0.42, 0.57, 0.685, 0.73, 0.84, 0.95],
-    jumpRows, jumpGap, spinPillars, wallSegments: [], mapPoint, profile, surfacePoint, coursePoint, forkRail, headingAt,
+    jumpRows, jumpGap, spinPillars, wallSegments: [], mapPoint, profile, surfacePoint, coursePoint, forkRail, headingAt, hoverAt,
     nearestRoad, roadDistance: (x, z) => nearestRoad(x, z).distance,
     widthAt,
   };

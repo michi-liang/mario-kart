@@ -59,11 +59,22 @@
           <h2 id="driver-heading" tabindex="-1">Choose a driver</h2>
           <div class="selection-actions">
             <button id="back-to-tracks" class="secondary" type="button">Change track</button>
-            <button id="start" class="primary" type="button">Start race</button>
+            <button id="continue-to-garage" class="primary" type="button">Choose kart</button>
           </div>
         </div>
         <p id="lobby-help"></p>
         <div id="roster" class="roster"></div>
+      </section>
+      <section id="kart-garage" class="screen" aria-labelledby="kart-heading" hidden>
+        <div class="selection-header">
+          <h2 id="kart-heading" tabindex="-1">Kart Garage</h2>
+          <div class="selection-actions">
+            <button id="back-to-drivers" class="secondary" type="button">Change drivers</button>
+            <button id="start" class="primary" type="button">Start race</button>
+          </div>
+        </div>
+        <p id="kart-help"></p>
+        <div id="kart-builds" class="kart-builds"></div>
       </section>
       <section id="race" class="drive" aria-label="Driving simulator" hidden>
         <div class="race-stage">

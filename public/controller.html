@@ -20,6 +20,18 @@
       <div class="phone-seat"><strong id="player-number">Pocket Circuit</strong><p id="phone-pick">Waiting for the host.</p><div id="lobby-tilt"></div></div>
       <button id="confirm-pick" class="primary" type="button" hidden>Confirm</button>
     </section>
+    <section id="phone-garage" class="phone-garage" aria-label="Kart garage" hidden>
+      <strong id="garage-player"></strong>
+      <div class="phone-garage-controls">
+        <button id="kart-back" class="primary" type="button">Back</button>
+        <div class="phone-part">
+          <button id="kart-up" type="button" aria-label="Previous part">▲</button>
+          <div id="phone-part-selection" aria-live="polite"><small></small><strong></strong></div>
+          <button id="kart-down" type="button" aria-label="Next part">▼</button>
+        </div>
+        <button id="kart-next" class="primary" type="button">Next</button>
+      </div>
+    </section>
     <section id="phone-race" class="phone-race" hidden>
       <div class="left-pedals">
         <button id="fire-shell" class="pedal shell" type="button">Use</button>

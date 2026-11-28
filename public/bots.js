@@ -19,7 +19,7 @@ export function botControls(track, car, road, pace) {
   const [farX, , farZ] = track.coursePoint(index + 12, 0, 0, route);
   const curve = Math.abs(headingError(Math.atan2(farX - nearX, farZ - nearZ),
     Math.atan2(road.forwardX, road.forwardZ)));
-  const topSpeed = roadTopSpeed * pace;
+  const topSpeed = roadTopSpeed * pace * (car.stats?.speed ?? 1);
   const cornerPenalty = Math.max(0, curve - 0.12) * (10 + (1 - skill) * 24) + Math.max(0, Math.abs(angle) - 0.13) * 8;
   const desiredSpeed = Math.max(10, topSpeed - cornerPenalty);
   const fullThrottle = cornerPenalty === 0 || (car.boostTime > 0 && cornerPenalty < 4);
@@ -45,11 +45,11 @@ export function useBotItem(car, positions, now) {
   });
   const rivalAhead = positions.slice(0, positions.indexOf(car)).some(other => other.finishedAt === null);
   const type = item.type === 'tripleBanana' ? 'banana' : item.type === 'tripleGreen' ? 'green' :
-    item.type === 'tripleRed' ? 'red' : item.type;
+    item.type === 'tripleRed' ? 'red' : item.type === 'tripleMushroom' ? 'mushroom' : item.type;
   const useful = type === 'blast' ? nearby.some(other => Math.hypot(other.x - car.x, other.z - car.z) < 7)
     : type === 'blue' || type === 'red' ? rivalAhead
     : type === 'mushroom' || type === 'gold' ? car.speed > 12 && !car.wallContact
-    : ['bullet', 'star', 'ghost', 'plant', 'coin', 'shock'].includes(type) ? !car.wallContact
+    : ['bullet', 'star', 'ghost', 'plant', 'coin', 'shock', 'eight'].includes(type) ? !car.wallContact
     : type === 'banana' || linedUp;
   if (!useful && now < car.nextItemUse + 5.5 + (1.04 - botPace(car.number)) * 14) return false;
   car.botNextUse = now + 0.55 + (1.04 - botPace(car.number)) * 2.1;
